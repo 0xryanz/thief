@@ -7,6 +7,7 @@ import { HDNodeWallet, Wallet } from "ethers";
 import * as ecc from "tiny-secp256k1";
 import { networks, payments } from "bitcoinjs-lib";
 import { SolanaAdapter } from "../../adapters/solana/solana-adapter.js";
+import { TronAdapter } from "../../adapters/tron/tron-adapter.js";
 import { SuiAdapter } from "../../adapters/sui/sui-adapter.js";
 import { TonAdapter } from "../../adapters/ton/ton-adapter.js";
 
@@ -19,6 +20,7 @@ const DEFAULT_EVM_DERIVATION_PATH = "m/44'/60'/0'/0/0";
 const DEFAULT_BTC_DERIVATION_PATH = "m/84'/0'/0'/0/0";
 const ECPair = ECPairFactory(ecc);
 const solanaAdapter = new SolanaAdapter();
+const tronAdapter = new TronAdapter();
 const suiAdapter = new SuiAdapter();
 const tonAdapter = new TonAdapter();
 
@@ -277,7 +279,9 @@ export class AccountService {
     }
 
     if (keyType === "private_key") {
-      return rows.filter((row) => row.chainType === "evm");
+      return rows.filter(
+        (row) => row.chainType === "evm" || row.chainType === "tron",
+      );
     }
 
     return rows.filter(
@@ -305,6 +309,10 @@ export class AccountService {
 
     if (chainType === "sui") {
       return this.deriveSuiAddresses(keyType, secret);
+    }
+
+    if (chainType === "tron") {
+      return this.deriveTronAddresses(keyType, secret);
     }
 
     return this.deriveTonAddresses(keyType, secret);
@@ -457,6 +465,24 @@ export class AccountService {
     const address = suiAdapter.deriveAddressFromPrivateSecret(secret);
     if (address.length < 20) {
       throw new Error("Invalid Sui private key");
+    }
+
+    return [{ address, derivationPath: null }];
+  }
+
+  private deriveTronAddresses(
+    keyType: KeyType,
+    secret: string,
+  ): Array<{ address: string; derivationPath: string | null }> {
+    if (keyType !== "private_key") {
+      throw new Error(
+        "Only private_key mode is supported for TRON account import currently",
+      );
+    }
+
+    const address = tronAdapter.deriveAddressFromPrivateSecret(secret);
+    if (address.length < 20) {
+      throw new Error("Invalid TRON private key");
     }
 
     return [{ address, derivationPath: null }];

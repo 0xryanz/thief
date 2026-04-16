@@ -27,6 +27,7 @@ const DEFAULT_TON_COLLECTOR =
   "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
 const DEFAULT_SUI_COLLECTOR =
   "0x0000000000000000000000000000000000000000000000000000000000000001";
+const DEFAULT_TRON_COLLECTOR = "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb";
 
 const PRESETS: ChainSeedPreset[] = [
   {
@@ -555,6 +556,43 @@ const PRESETS: ChainSeedPreset[] = [
         decimals: 9,
         minSweepAmount: "0",
         enabled: true,
+      },
+    ],
+  },
+  {
+    chain: {
+      id: "tron-mainnet",
+      name: "TRON Mainnet",
+      chainType: "tron",
+      nativeSymbol: "TRX",
+      nativeDecimals: 6,
+      rpcEndpoints: [{ url: "https://api.trongrid.io" }],
+      explorerUrl: "https://tronscan.org",
+      collectorAddress: DEFAULT_TRON_COLLECTOR,
+      confirmations: 1,
+      enabled: false,
+    },
+    tokens: [
+      {
+        id: "tron-mainnet-native",
+        chainId: "tron-mainnet",
+        symbol: "TRX",
+        name: "TRON",
+        tokenType: "native",
+        decimals: 6,
+        minSweepAmount: "0",
+        enabled: true,
+      },
+      {
+        id: "tron-mainnet-usdt",
+        chainId: "tron-mainnet",
+        symbol: "USDT",
+        name: "Tether USD",
+        tokenType: "trc20",
+        contractAddress: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+        decimals: 6,
+        minSweepAmount: "0",
+        enabled: false,
       },
     ],
   },

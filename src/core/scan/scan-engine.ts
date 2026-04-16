@@ -4,6 +4,7 @@ import { desc, eq } from "drizzle-orm";
 
 import { EvmAdapter } from "../../adapters/evm/evm-adapter.js";
 import { SolanaAdapter } from "../../adapters/solana/solana-adapter.js";
+import { TronAdapter } from "../../adapters/tron/tron-adapter.js";
 import { SuiAdapter } from "../../adapters/sui/sui-adapter.js";
 import { TonAdapter } from "../../adapters/ton/ton-adapter.js";
 import { UtxoAdapter } from "../../adapters/utxo/utxo-adapter.js";
@@ -97,6 +98,7 @@ export class ScanEngine {
     private readonly solanaAdapter = new SolanaAdapter(),
     private readonly suiAdapter = new SuiAdapter(),
     private readonly tonAdapter = new TonAdapter(),
+    private readonly tronAdapter = new TronAdapter(),
   ) {}
 
   async scanOnce(options?: { autoSweep?: boolean }): Promise<ScanOnceResult> {
@@ -186,6 +188,10 @@ export class ScanEngine {
 
     if (chain.chainType === "sui") {
       return this.scanSuiChain(chain, options);
+    }
+
+    if (chain.chainType === "tron") {
+      return this.scanTronChain(chain, options);
     }
 
     return this.scanTonChain(chain, options);
@@ -523,6 +529,158 @@ export class ScanEngine {
       options,
       (rpcUrl, address) => this.suiAdapter.getNativeBalance(rpcUrl, address),
     );
+  }
+
+  private async scanTronChain(
+    chain: ChainRecord,
+    options?: {
+      autoSweep?: boolean;
+      onDiscoveredBalance?: (candidate: SweepCandidate) => Promise<void>;
+    },
+  ): Promise<ScanChainResult> {
+    const latestBlock = await this.withRpcFailover(chain, (rpcUrl) =>
+      this.tronAdapter.getLatestBlockNumber(rpcUrl),
+    );
+
+    const tokens = await this.tokenService.listEnabledByChain(chain.id);
+    const addresses = await this.accountService.listScannableAddressesByChain(
+      chain.id,
+    );
+
+    const result: ScanChainResult = {
+      chainId: chain.id,
+      addresses: addresses.length,
+      balancesChecked: 0,
+      balancesDiscovered: 0,
+      sweepsTriggered: 0,
+      candidates: [],
+    };
+
+    if (addresses.length === 0 || tokens.length === 0) {
+      logger.info(
+        {
+          chainId: chain.id,
+          chainType: chain.chainType,
+          addressCount: addresses.length,
+          tokenCount: tokens.length,
+        },
+        "scan skipped due to missing addresses or enabled tokens",
+      );
+      return result;
+    }
+
+    if (await this.shouldSkipByLatestBlock(chain.id, latestBlock)) {
+      return result;
+    }
+
+    const tasks: Array<
+      () => Promise<{
+        checked: number;
+        discovered: number;
+        sweepsTriggered: number;
+        candidates: SweepCandidate[];
+      }>
+    > = [];
+
+    for (const token of tokens) {
+      for (const addressRecord of addresses) {
+        tasks.push(async () => {
+          if (token.tokenType !== "native" && token.tokenType !== "trc20") {
+            return {
+              checked: 0,
+              discovered: 0,
+              sweepsTriggered: 0,
+              candidates: [],
+            };
+          }
+
+          let balance = 0n;
+          try {
+            balance = await this.withRpcFailover(chain, (rpcUrl) => {
+              if (token.tokenType === "native") {
+                return this.tronAdapter.getNativeBalance(
+                  rpcUrl,
+                  addressRecord.address,
+                );
+              }
+
+              if (!token.contractAddress) {
+                return Promise.resolve(0n);
+              }
+
+              return this.tronAdapter.getTrc20Balance(
+                rpcUrl,
+                token.contractAddress,
+                addressRecord.address,
+              );
+            });
+          } catch (error) {
+            logger.warn(
+              {
+                chainId: chain.id,
+                tokenId: token.id,
+                address: addressRecord.address,
+                error,
+              },
+              "balance query failed",
+            );
+            return {
+              checked: 0,
+              discovered: 0,
+              sweepsTriggered: 0,
+              candidates: [],
+            };
+          }
+
+          const persistInput: {
+            chain: ChainRecord;
+            addressRecord: AccountAddressRecord;
+            token: TokenRecord;
+            balance: bigint;
+            blockNumber: number;
+            options?: {
+              autoSweep?: boolean;
+              onDiscoveredBalance?: (
+                candidate: SweepCandidate,
+              ) => Promise<void>;
+            };
+          } = {
+            chain,
+            addressRecord,
+            token,
+            balance,
+            blockNumber: latestBlock,
+          };
+          if (options !== undefined) {
+            persistInput.options = options;
+          }
+
+          const processed =
+            await this.persistBalanceAndHandleSweep(persistInput);
+
+          return {
+            checked: 1,
+            discovered: processed.discovered,
+            sweepsTriggered: processed.sweepsTriggered,
+            candidates: processed.candidates,
+          };
+        });
+      }
+    }
+
+    const outcomes = await runWithConcurrency(
+      tasks,
+      this.env.SCAN_RPC_CONCURRENCY,
+    );
+    for (const outcome of outcomes) {
+      result.balancesChecked += outcome.checked;
+      result.balancesDiscovered += outcome.discovered;
+      result.sweepsTriggered += outcome.sweepsTriggered;
+      result.candidates.push(...outcome.candidates);
+    }
+
+    await this.touchAllAddresses(addresses);
+    return result;
   }
 
   private async scanSingleBalanceChain(

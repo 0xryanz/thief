@@ -38,6 +38,7 @@ describe("ScanEngine chain dispatch", () => {
     ["utxo", "scanUtxoChain"],
     ["solana", "scanSolanaChain"],
     ["sui", "scanSuiChain"],
+    ["tron", "scanTronChain"],
     ["ton", "scanTonChain"],
   ] as const)("routes %s chain to %s", async (chainType, methodName) => {
     const chainService = {

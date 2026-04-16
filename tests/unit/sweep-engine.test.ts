@@ -79,6 +79,7 @@ describe("SweepEngine chain dispatch", () => {
   it.each([
     ["utxo", "triggerUtxoSweep"],
     ["solana", "triggerSolanaSweep"],
+    ["tron", "triggerTronSweep"],
     ["ton", "triggerTonSweep"],
     ["sui", "triggerSuiSweep"],
   ] as const)("routes %s chain to %s", async (chainType, methodName) => {

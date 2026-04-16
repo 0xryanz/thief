@@ -148,7 +148,7 @@ export const ChainBodySchemaDoc: JsonSchema = {
     name: { type: "string" },
     chainType: {
       type: "string",
-      enum: ["evm", "utxo", "solana", "ton", "sui"],
+      enum: ["evm", "utxo", "solana", "ton", "sui", "tron"],
     },
     chainId: { type: "integer" },
     nativeSymbol: { type: "string" },
@@ -188,7 +188,7 @@ export const ChainPatchSchemaDoc: JsonSchema = {
     name: { type: "string" },
     chainType: {
       type: "string",
-      enum: ["evm", "utxo", "solana", "ton", "sui"],
+      enum: ["evm", "utxo", "solana", "ton", "sui", "tron"],
     },
     chainId: { anyOf: [{ type: "integer" }, { type: "null" }] },
     nativeSymbol: { type: "string" },
@@ -253,7 +253,10 @@ export const TokenBodySchemaDoc: JsonSchema = {
     chainId: { type: "string" },
     symbol: { type: "string" },
     name: { type: "string" },
-    tokenType: { type: "string", enum: ["native", "erc20", "bep20", "spl"] },
+    tokenType: {
+      type: "string",
+      enum: ["native", "erc20", "bep20", "spl", "trc20"],
+    },
     contractAddress: { type: "string" },
     decimals: { type: "integer" },
     minSweepAmount: { type: "string" },
@@ -269,7 +272,10 @@ export const TokenPatchSchemaDoc: JsonSchema = {
   properties: {
     symbol: { type: "string" },
     name: { type: "string" },
-    tokenType: { type: "string", enum: ["native", "erc20", "bep20", "spl"] },
+    tokenType: {
+      type: "string",
+      enum: ["native", "erc20", "bep20", "spl", "trc20"],
+    },
     contractAddress: { anyOf: [{ type: "string" }, { type: "null" }] },
     decimals: { type: "integer" },
     minSweepAmount: { type: "string" },

@@ -8,6 +8,7 @@ import * as ecc from "tiny-secp256k1";
 
 import { EvmAdapter } from "../../adapters/evm/evm-adapter.js";
 import { SolanaAdapter } from "../../adapters/solana/solana-adapter.js";
+import { TronAdapter } from "../../adapters/tron/tron-adapter.js";
 import { SuiAdapter } from "../../adapters/sui/sui-adapter.js";
 import { TonAdapter } from "../../adapters/ton/ton-adapter.js";
 import { UtxoAdapter } from "../../adapters/utxo/utxo-adapter.js";
@@ -94,6 +95,7 @@ export class SweepEngine {
     private readonly suiAdapter = new SuiAdapter(),
     private readonly tonAdapter = new TonAdapter(),
     private readonly alertService = new AlertService(),
+    private readonly tronAdapter = new TronAdapter(),
   ) {}
 
   async trigger(
@@ -211,6 +213,28 @@ export class SweepEngine {
 
     if (chain.chainType === "sui") {
       const result = await this.triggerSuiSweep(
+        chain.id,
+        accountAddress.id,
+        token.id,
+      );
+      logger.info(
+        {
+          accountAddressId,
+          tokenId,
+          chainId: chain.id,
+          chainType: chain.chainType,
+          durationMs: Number(process.hrtime.bigint() - startedAt) / 1_000_000,
+          sweepId: result.sweepId,
+          status: result.status,
+          txHash: result.txHash,
+        },
+        "sweep trigger completed",
+      );
+      return result;
+    }
+
+    if (chain.chainType === "tron") {
+      const result = await this.triggerTronSweep(
         chain.id,
         accountAddress.id,
         token.id,
@@ -973,6 +997,155 @@ export class SweepEngine {
     }
   }
 
+  private async triggerTronSweep(
+    chainId: string,
+    accountAddressId: string,
+    tokenId: string,
+  ): Promise<SweepResult> {
+    const startedAt = process.hrtime.bigint();
+    const [chain, accountAddress, token] = await Promise.all([
+      this.chainService.getChainById(chainId),
+      this.accountService.getAddressById(accountAddressId),
+      this.tokenService.getTokenById(tokenId),
+    ]);
+
+    logger.info(
+      {
+        chainId,
+        chainType: chain.chainType,
+        accountAddressId,
+        tokenId,
+        tokenType: token.tokenType,
+      },
+      "tron sweep started",
+    );
+
+    const accountSecret = await this.accountService.getAccountSecretRecord(
+      accountAddress.accountId,
+    );
+    if (accountSecret.keyType !== "private_key") {
+      logger.error(
+        {
+          chainId,
+          accountAddressId,
+          tokenId,
+          keyType: accountSecret.keyType,
+        },
+        "tron sweep rejected because key type is unsupported",
+      );
+      throw new Error("TRON sweep currently supports private_key only");
+    }
+
+    const rpcUrl = await this.chainService.pickHealthyRpc(chain.id);
+    try {
+      const result: SweepResult = await withDecryptedSecret(
+        {
+          encryptedKey: accountSecret.encryptedKey,
+          keyIv: accountSecret.keyIv,
+          keyTag: accountSecret.keyTag,
+        },
+        async (secretBuffer) => {
+          const secret = secretBuffer.toString("utf8");
+          const minSweepAmount = BigInt(token.minSweepAmount);
+          let result:
+            | {
+                txHash: string;
+                amount: string;
+                fee: string;
+              }
+            | {
+                skipped: true;
+                amount: string;
+                reason: string;
+              };
+
+          if (token.tokenType === "native") {
+            result = await this.tronAdapter.sweepNative({
+              rpcUrl,
+              secret,
+              fromAddress: accountAddress.address,
+              collectorAddress: chain.collectorAddress,
+              minSweepAmount,
+            });
+          } else if (token.tokenType === "trc20") {
+            if (!token.contractAddress) {
+              throw new Error(`Token ${token.id} missing TRC20 contract address`);
+            }
+
+            result = await this.tronAdapter.sweepTrc20({
+              rpcUrl,
+              secret,
+              fromAddress: accountAddress.address,
+              collectorAddress: chain.collectorAddress,
+              contractAddress: token.contractAddress,
+              minSweepAmount,
+            });
+          } else {
+            const sweepId = await this.insertSweep({
+              accountAddressId,
+              chainId,
+              tokenId,
+              fromAddress: accountAddress.address,
+              toAddress: chain.collectorAddress,
+              amount: "0",
+              status: "skipped",
+              failureReason: `unsupported_token_type_${token.tokenType}`,
+            });
+
+            return {
+              sweepId,
+              status: "skipped",
+              amount: "0",
+            };
+          }
+
+          return this.persistTronSweepResult({
+            accountId: accountAddress.accountId,
+            accountAddressId,
+            chainId,
+            tokenId,
+            fromAddress: accountAddress.address,
+            toAddress: chain.collectorAddress,
+            result,
+          });
+        },
+      );
+
+      logger.info(
+        {
+          chainId,
+          accountAddressId,
+          tokenId,
+          durationMs: Number(process.hrtime.bigint() - startedAt) / 1_000_000,
+          sweepId: result.sweepId,
+          status: result.status,
+          txHash: result.txHash,
+        },
+        "tron sweep completed",
+      );
+
+      return result;
+    } catch (error) {
+      if (error instanceof SecretDecryptError) {
+        await this.riskController.recordDecryptFailure(
+          accountAddress.accountId,
+          error.message,
+        );
+      }
+      logger.error(
+        {
+          chainId,
+          accountAddressId,
+          tokenId,
+          durationMs: Number(process.hrtime.bigint() - startedAt) / 1_000_000,
+          error,
+        },
+        "tron sweep failed",
+      );
+      throw error;
+    }
+  }
+
   private async triggerSuiSweep(
     chainId: string,
     accountAddressId: string,
@@ -1501,6 +1674,144 @@ export class SweepEngine {
       payload.txHash = input.result.txHash;
     }
     return payload;
+  }
+
+  private async persistTronSweepResult(input: {
+    accountId: string;
+    accountAddressId: string;
+    chainId: string;
+    tokenId: string;
+    fromAddress: string;
+    toAddress: string;
+    result:
+      | {
+          txHash: string;
+          amount: string;
+          fee: string;
+        }
+      | {
+          skipped: true;
+          amount: string;
+          reason: string;
+        };
+  }): Promise<SweepResult> {
+    if ("skipped" in input.result) {
+      const isResourceInsufficient =
+        input.result.reason === "insufficient_balance_for_fee" ||
+        input.result.reason.startsWith("tron_receipt_out_of_energy") ||
+        input.result.reason.startsWith("tron_receipt_out_of_bandwidth");
+
+      const status =
+        isResourceInsufficient
+          ? "gas_insufficient"
+          : input.result.reason === "tron_confirmation_timeout" ||
+              input.result.reason.startsWith("tron_receipt_")
+            ? "failed"
+            : "skipped";
+
+      logger.info(
+        {
+          chainId: input.chainId,
+          tokenId: input.tokenId,
+          accountAddressId: input.accountAddressId,
+          fromAddress: input.fromAddress,
+          status,
+          reason: input.result.reason,
+          amount: input.result.amount,
+        },
+        "tron sweep finished with non-confirmed status",
+      );
+
+      const sweepId = await this.insertSweep({
+        accountAddressId: input.accountAddressId,
+        chainId: input.chainId,
+        tokenId: input.tokenId,
+        fromAddress: input.fromAddress,
+        toAddress: input.toAddress,
+        amount: input.result.amount,
+        status,
+        failureReason: input.result.reason,
+      });
+
+      if (status !== "skipped") {
+        await this.notifySweepFailed({
+          chainId: input.chainId,
+          tokenId: input.tokenId,
+          fromAddress: input.fromAddress,
+          reason: input.result.reason,
+        });
+        await this.riskController.recordSweepFailure(
+          input.accountId,
+          input.result.reason,
+          {
+            chainId: input.chainId,
+            tokenId: input.tokenId,
+          },
+        );
+      }
+
+      return {
+        sweepId,
+        status,
+        amount: input.result.amount,
+      };
+    }
+
+    const sweepId = await this.insertSweep({
+      accountAddressId: input.accountAddressId,
+      chainId: input.chainId,
+      tokenId: input.tokenId,
+      fromAddress: input.fromAddress,
+      toAddress: input.toAddress,
+      amount: input.result.amount,
+      status: "pending",
+      txHash: input.result.txHash,
+    });
+
+    await this.updateSweep(sweepId, {
+      status: "broadcasted",
+      txHash: input.result.txHash,
+    });
+
+    await this.updateSweep(sweepId, {
+      status: "confirmed",
+      txHash: input.result.txHash,
+      gasCost: input.result.fee,
+    });
+
+    await this.riskController.recordSweepSuccess(input.accountId, {
+      chainId: input.chainId,
+      tokenId: input.tokenId,
+      txHash: input.result.txHash,
+    });
+    await this.incrementAddressSwept(input.accountAddressId, input.result.amount);
+    await this.notifySweepCompleted(
+      input.chainId,
+      input.tokenId,
+      input.fromAddress,
+      input.result.amount,
+      input.result.txHash,
+    );
+
+    logger.info(
+      {
+        chainId: input.chainId,
+        tokenId: input.tokenId,
+        accountAddressId: input.accountAddressId,
+        fromAddress: input.fromAddress,
+        sweepId,
+        txHash: input.result.txHash,
+        amount: input.result.amount,
+      },
+      "tron sweep confirmed",
+    );
+
+    return {
+      sweepId,
+      status: "confirmed",
+      txHash: input.result.txHash,
+      amount: input.result.amount,
+    };
   }
 
   async listHistory(limit = 20, offset = 0): Promise<SweepHistoryRecord[]> {

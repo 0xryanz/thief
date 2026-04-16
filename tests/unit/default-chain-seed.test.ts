@@ -93,8 +93,8 @@ describe("seedDefaultChains", () => {
     const { appContext, chains, tokens, channels, deps } = createMockAppContext();
 
     const first = await seedDefaultChains(appContext as never, deps as never);
-    expect(first.chainsCreated).toBe(15);
-    expect(first.tokensCreated).toBe(30);
+    expect(first.chainsCreated).toBe(16);
+    expect(first.tokensCreated).toBe(32);
     expect(first.schedulerConfigsCreated).toBe(1);
     expect(first.alertChannelsCreated).toBe(4);
 
@@ -113,6 +113,7 @@ describe("seedDefaultChains", () => {
       "bitcoin-mainnet",
       "solana-mainnet",
       "ton-mainnet",
+      "tron-mainnet",
       "sui-mainnet",
     ];
     expect(Array.from(chains.keys()).sort()).toEqual(expectedChainIds.sort());
@@ -123,8 +124,8 @@ describe("seedDefaultChains", () => {
     expect(second.schedulerConfigsCreated).toBe(0);
     expect(second.alertChannelsCreated).toBe(0);
 
-    expect(chains.size).toBe(15);
-    expect(tokens.size).toBe(30);
+    expect(chains.size).toBe(16);
+    expect(tokens.size).toBe(32);
     expect(channels.size).toBe(4);
   });
 
@@ -149,8 +150,12 @@ describe("seedDefaultChains", () => {
     const hasTon = Array.from(chains.values()).some(
       (chain) => chain.chainType === "ton",
     );
+    const hasTron = Array.from(chains.values()).some(
+      (chain) => chain.chainType === "tron",
+    );
     expect(hasUtxo).toBe(true);
     expect(hasSolana).toBe(true);
     expect(hasTon).toBe(true);
+    expect(hasTron).toBe(true);
   });
 });

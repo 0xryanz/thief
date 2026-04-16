@@ -1,8 +1,8 @@
-export type ChainType = "evm" | "utxo" | "solana" | "ton" | "sui";
+export type ChainType = "evm" | "utxo" | "solana" | "ton" | "sui" | "tron";
 
 export type GasPriceStrategy = "fixed" | "legacy" | "eip1559";
 
-export type TokenType = "native" | "erc20" | "bep20" | "spl";
+export type TokenType = "native" | "erc20" | "bep20" | "spl" | "trc20";
 
 export type KeyType = "private_key" | "mnemonic" | "wif";
 

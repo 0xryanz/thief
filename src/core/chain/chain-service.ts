@@ -533,6 +533,35 @@ export class ChainService {
       return parsed;
     }
 
+    if (chainType === "tron") {
+      const response = await fetch(`${endpointUrl.replace(/\/$/, "")}/wallet/getnowblock`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+
+      if (!response.ok) {
+        throw new Error(`TRON health check failed: ${response.status}`);
+      }
+
+      const payload = (await response.json()) as {
+        block_header?: { raw_data?: { number?: number } };
+        Error?: string;
+      };
+      if (payload.Error) {
+        throw new Error(payload.Error);
+      }
+
+      const number = payload.block_header?.raw_data?.number;
+      if (typeof number !== "number") {
+        throw new Error("TRON health check returned invalid block number");
+      }
+
+      return number;
+    }
+
     const response = await fetch(endpointUrl, {
       method: "POST",
       headers: {

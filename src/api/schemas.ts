@@ -12,7 +12,7 @@ export const TokenListQuerySchema = PaginationSchema.extend({
 export const ChainBodySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  chainType: z.enum(["evm", "utxo", "solana", "ton", "sui"]),
+  chainType: z.enum(["evm", "utxo", "solana", "ton", "sui", "tron"]),
   chainId: z.number().int().positive().optional(),
   nativeSymbol: z.string().min(1),
   nativeDecimals: z.number().int().positive().optional(),
@@ -28,7 +28,9 @@ export const ChainBodySchema = z.object({
 
 export const ChainPatchSchema = z.object({
   name: z.string().min(1).optional(),
-  chainType: z.enum(["evm", "utxo", "solana", "ton", "sui"]).optional(),
+  chainType: z
+    .enum(["evm", "utxo", "solana", "ton", "sui", "tron"])
+    .optional(),
   chainId: z.number().int().positive().nullable().optional(),
   nativeSymbol: z.string().min(1).optional(),
   nativeDecimals: z.number().int().positive().optional(),
@@ -50,7 +52,7 @@ export const TokenBodySchema = z.object({
   chainId: z.string().min(1),
   symbol: z.string().min(1),
   name: z.string().min(1),
-  tokenType: z.enum(["native", "erc20", "bep20", "spl"]),
+  tokenType: z.enum(["native", "erc20", "bep20", "spl", "trc20"]),
   contractAddress: z.string().min(1).optional(),
   decimals: z.number().int().nonnegative(),
   minSweepAmount: z.string().min(1).optional(),
@@ -62,7 +64,9 @@ export const TokenBodySchema = z.object({
 export const TokenPatchSchema = z.object({
   symbol: z.string().min(1).optional(),
   name: z.string().min(1).optional(),
-  tokenType: z.enum(["native", "erc20", "bep20", "spl"]).optional(),
+  tokenType: z
+    .enum(["native", "erc20", "bep20", "spl", "trc20"])
+    .optional(),
   contractAddress: z.string().min(1).nullable().optional(),
   decimals: z.number().int().nonnegative().optional(),
   minSweepAmount: z.string().min(1).optional(),
