@@ -18,6 +18,7 @@ import type { ChainType, KeyType, RiskStatus } from "../../types/domain.js";
 
 const DEFAULT_EVM_DERIVATION_PATH = "m/44'/60'/0'/0/0";
 const DEFAULT_BTC_DERIVATION_PATH = "m/84'/0'/0'/0/0";
+const DEFAULT_TRON_DERIVATION_PATH = "m/44'/195'/0'/0/0";
 const ECPair = ECPairFactory(ecc);
 const solanaAdapter = new SolanaAdapter();
 const tronAdapter = new TronAdapter();
@@ -285,7 +286,10 @@ export class AccountService {
     }
 
     return rows.filter(
-      (row) => row.chainType === "evm" || row.chainType === "utxo",
+      (row) =>
+        row.chainType === "evm" ||
+        row.chainType === "utxo" ||
+        row.chainType === "tron",
     );
   }
 
@@ -312,7 +316,7 @@ export class AccountService {
     }
 
     if (chainType === "tron") {
-      return this.deriveTronAddresses(keyType, secret);
+      return this.deriveTronAddresses(keyType, secret, input);
     }
 
     return this.deriveTonAddresses(keyType, secret);
@@ -473,19 +477,53 @@ export class AccountService {
   private deriveTronAddresses(
     keyType: KeyType,
     secret: string,
+    input: ImportAccountInput,
   ): Array<{ address: string; derivationPath: string | null }> {
-    if (keyType !== "private_key") {
+    if (keyType === "private_key") {
+      const address = tronAdapter.deriveAddressFromPrivateSecret(secret);
+      if (address.length < 20) {
+        throw new Error("Invalid TRON private key");
+      }
+
+      return [{ address, derivationPath: null }];
+    }
+
+    if (keyType !== "mnemonic") {
       throw new Error(
-        "Only private_key mode is supported for TRON account import currently",
+        `Key type ${keyType} is not supported for TRON chains`,
       );
     }
 
-    const address = tronAdapter.deriveAddressFromPrivateSecret(secret);
-    if (address.length < 20) {
-      throw new Error("Invalid TRON private key");
+    if (!validateMnemonic(secret)) {
+      throw new Error("Invalid mnemonic");
     }
 
-    return [{ address, derivationPath: null }];
+    const maxAddressCount = Math.max(
+      1,
+      Math.min(input.maxAddressCount ?? 1, 100),
+    );
+    const basePath = input.derivationPath ?? DEFAULT_TRON_DERIVATION_PATH;
+    const results: Array<{ address: string; derivationPath: string | null }> =
+      [];
+
+    for (let index = 0; index < maxAddressCount; index += 1) {
+      const derivationPath = this.resolveIndexedPath(basePath, index);
+      const wallet = HDNodeWallet.fromPhrase(secret, undefined, derivationPath);
+      const address = tronAdapter.deriveAddressFromPrivateSecret(
+        wallet.privateKey,
+      );
+      if (address.length < 20) {
+        throw new Error(
+          `Failed to derive TRON address for path ${derivationPath}`,
+        );
+      }
+      results.push({
+        address,
+        derivationPath,
+      });
+    }
+
+    return this.deduplicateAddresses(results);
   }
 
   private resolveIndexedPath(basePath: string, index: number): string {

@@ -27,7 +27,7 @@ const DEFAULT_TON_COLLECTOR =
   "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
 const DEFAULT_SUI_COLLECTOR =
   "0x0000000000000000000000000000000000000000000000000000000000000001";
-const DEFAULT_TRON_COLLECTOR = "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb";
+const DEFAULT_TRON_COLLECTOR = "TSvNertptFp25jxtHdq6bUTyNUt3WBxLKg";
 
 const PRESETS: ChainSeedPreset[] = [
   {
@@ -41,7 +41,7 @@ const PRESETS: ChainSeedPreset[] = [
       explorerUrl: "https://etherscan.io",
       collectorAddress: DEFAULT_EVM_COLLECTOR,
       confirmations: 12,
-      enabled: true,
+      enabled: false,
     },
     tokens: [
       {
@@ -566,11 +566,11 @@ const PRESETS: ChainSeedPreset[] = [
       chainType: "tron",
       nativeSymbol: "TRX",
       nativeDecimals: 6,
-      rpcEndpoints: [{ url: "https://api.trongrid.io" }],
+      rpcEndpoints: [{ url: "https://api.shasta.trongrid.io" }],
       explorerUrl: "https://tronscan.org",
       collectorAddress: DEFAULT_TRON_COLLECTOR,
       confirmations: 1,
-      enabled: false,
+      enabled: true,
     },
     tokens: [
       {

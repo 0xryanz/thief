@@ -31,6 +31,7 @@ export interface AppContext {
 export interface CreateAppContextOptions {
   runQueueWorker?: boolean;
   skipDatabaseBootstrap?: boolean;
+  deferSchedulerStart?: boolean;
 }
 
 let initialized = false;
@@ -78,7 +79,9 @@ export async function createAppContext(
       runWorker: options?.runQueueWorker ?? false,
     },
   );
-  await scanScheduler.start();
+  if (!options?.deferSchedulerStart) {
+    await scanScheduler.start();
+  }
 
   const systemStatusService = new SystemStatusService();
 

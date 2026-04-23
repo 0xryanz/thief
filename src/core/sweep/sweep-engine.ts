@@ -1023,7 +1023,10 @@ export class SweepEngine {
     const accountSecret = await this.accountService.getAccountSecretRecord(
       accountAddress.accountId,
     );
-    if (accountSecret.keyType !== "private_key") {
+    if (
+      accountSecret.keyType !== "private_key" &&
+      accountSecret.keyType !== "mnemonic"
+    ) {
       logger.error(
         {
           chainId,
@@ -1033,8 +1036,9 @@ export class SweepEngine {
         },
         "tron sweep rejected because key type is unsupported",
       );
-      throw new Error("TRON sweep currently supports private_key only");
+      throw new Error("TRON sweep supports private_key or mnemonic");
     }
+    const tronKeyType: "private_key" | "mnemonic" = accountSecret.keyType;
 
     const rpcUrl = await this.chainService.pickHealthyRpc(chain.id);
     try {
@@ -1045,7 +1049,12 @@ export class SweepEngine {
           keyTag: accountSecret.keyTag,
         },
         async (secretBuffer) => {
-          const secret = secretBuffer.toString("utf8");
+          const secret = this.resolvePrivateKey(
+            tronKeyType,
+            secretBuffer,
+            accountAddress.derivationPath,
+            "m/44'/195'/0'/0/0",
+          );
           const minSweepAmount = BigInt(token.minSweepAmount);
           let result:
             | {
@@ -2620,6 +2629,7 @@ export class SweepEngine {
     keyType: "private_key" | "mnemonic" | "wif",
     secretBuffer: Buffer,
     derivationPath: string | null,
+    defaultDerivationPath = "m/44'/60'/0'/0/0",
   ): string {
     const secret = secretBuffer.toString("utf8").trim();
 
@@ -2631,7 +2641,7 @@ export class SweepEngine {
       const wallet = HDNodeWallet.fromPhrase(
         secret,
         undefined,
-        derivationPath ?? "m/44'/60'/0'/0/0",
+        derivationPath ?? defaultDerivationPath,
       );
       return wallet.privateKey;
     }

@@ -44,6 +44,7 @@ export async function startApplication(): Promise<void> {
   const appContext = await createAppContext({
     runQueueWorker: true,
     skipDatabaseBootstrap: true,
+    deferSchedulerStart: true,
   });
   const schedulerStatus = await appContext.scanScheduler.getStatus();
   logger.info(

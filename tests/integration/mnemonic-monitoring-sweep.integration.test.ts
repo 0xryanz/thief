@@ -141,6 +141,123 @@ describe.sequential("integration: mnemonic -> monitoring -> sweep", () => {
     );
   });
 
+  it("imports TRON account from mnemonic with default derivation path", async () => {
+    const chainService = new ChainService();
+    const accountService = new AccountService();
+
+    const chainId = `it-tron-${randomUUID()}`;
+    await chainService.addChain({
+      id: chainId,
+      name: "Integration TRON",
+      chainType: "tron",
+      nativeSymbol: "TRX",
+      rpcEndpoints: [{ url: "https://api.trongrid.io" }],
+      collectorAddress: "TSvNertptFp25jxtHdq6bUTyNUt3WBxLKg",
+      confirmations: 1,
+      enabled: true,
+    });
+
+    const imported = await accountService.importAccount({
+      keyType: "mnemonic",
+      secret: "test test test test test test test test test test test junk",
+      maxAddressCount: 1,
+      gapLimit: 20,
+    });
+
+    const tronAddress = imported.addresses.find((item) => item.chainId === chainId);
+    expect(tronAddress).toBeDefined();
+    expect(tronAddress?.address).toBe("TWer2Ygk5TEheHp3TPuYeqxmB6SsGZmaL6");
+    expect(tronAddress?.derivationPath).toBe("m/44'/195'/0'/0/0");
+  });
+
+  it("runs TRON sweep for mnemonic account with derived private key", async () => {
+    const chainService = new ChainService();
+    const tokenService = new TokenService();
+    const accountService = new AccountService();
+
+    const chainId = `it-tron-sweep-${randomUUID()}`;
+    const tokenId = `${chainId}-native`;
+    await chainService.addChain({
+      id: chainId,
+      name: "Integration TRON Sweep",
+      chainType: "tron",
+      nativeSymbol: "TRX",
+      nativeDecimals: 6,
+      rpcEndpoints: [{ url: "https://api.trongrid.io" }],
+      collectorAddress: "TSvNertptFp25jxtHdq6bUTyNUt3WBxLKg",
+      confirmations: 1,
+      enabled: true,
+    });
+    await tokenService.addToken({
+      id: tokenId,
+      chainId,
+      symbol: "TRX",
+      name: "TRON",
+      tokenType: "native",
+      decimals: 6,
+      minSweepAmount: "1",
+      enabled: true,
+    });
+
+    const imported = await accountService.importAccount({
+      keyType: "mnemonic",
+      secret: "test test test test test test test test test test test junk",
+      chainIds: [chainId],
+      maxAddressCount: 1,
+    });
+    const tronAddress = imported.addresses.find(
+      (item) => item.chainId === chainId,
+    );
+    expect(tronAddress).toBeDefined();
+
+    const mockTronAdapter = {
+      sweepNative: vi.fn().mockResolvedValue({
+        txHash: "tron-success-hash",
+        amount: "100",
+        fee: "1",
+      }),
+      sweepTrc20: vi.fn(),
+    };
+    const notify = vi.fn().mockResolvedValue(undefined);
+
+    const sweepEngine = new SweepEngine(
+      accountService,
+      chainService,
+      tokenService,
+      {} as never,
+      new RiskController(),
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        notify,
+      } as never,
+      mockTronAdapter as never,
+    );
+
+    const result = await sweepEngine.trigger(tronAddress!.id, tokenId);
+    expect(result.status).toBe("confirmed");
+    expect(result.txHash).toBe("tron-success-hash");
+
+    const call = mockTronAdapter.sweepNative.mock.calls[0]?.[0] as
+      | {
+          rpcUrl: string;
+          secret: string;
+          fromAddress: string;
+          collectorAddress: string;
+        }
+      | undefined;
+    expect(call).toBeDefined();
+    expect(call?.rpcUrl).toBe("https://api.trongrid.io");
+    expect(call?.fromAddress).toBe("TWer2Ygk5TEheHp3TPuYeqxmB6SsGZmaL6");
+    expect(call?.collectorAddress).toBe("TSvNertptFp25jxtHdq6bUTyNUt3WBxLKg");
+    expect(call?.secret).toBe(
+      "0x15f0bbb1774be40b7a8d7965d637f324bda2f711fc5726a3dcc19585c6950954",
+    );
+    expect(notify).toHaveBeenCalled();
+  });
+
   it("covers other-chain sweep success and failure (Sui)", async () => {
     const chainService = new ChainService();
     const tokenService = new TokenService();
